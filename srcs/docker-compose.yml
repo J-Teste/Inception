@@ -1,0 +1,79 @@
+services:
+  mariadb:
+    container_name: mariadb
+    networks:
+      - inception
+    build: 
+      context: requirements/mariadb
+      dockerfile: Dockerfile
+    env_file: .env
+    environment:
+      MYSQL_DATABASE: ${SQL_DATABASE}
+      MYSQL_USER: ${SQL_USER}
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+      MYSQL_PASSWORD_FILE: /run/secrets/mariadb_password
+    secrets:
+      - mariadb_root_password
+      - mariadb_password
+    volumes:
+      - mariadb:/var/lib/mysql
+    restart: unless-stopped
+    expose:
+      - "3306"
+
+  nginx:
+    container_name: nginx
+    volumes:
+      - wordpress:/var/www/wordpress
+    networks:
+      - inception
+    depends_on:
+      - wordpress
+    build: 
+      context: requirements/nginx
+      dockerfile: Dockerfile
+    env_file: .env
+    ports:
+      - "443:443"
+    restart: on-failure
+
+  wordpress:
+    container_name: wordpress
+    env_file: .env
+    environment:
+      SQL_PASSWORD_FILE: /run/secrets/mariadb_password
+      WP_ADMIN_PASSWORD_FILE: /run/secrets/wp_admin_password
+      WP_SECOND_PASSWORD_FILE: /run/secrets/wp_second_password
+    secrets:
+      - mariadb_password
+      - wp_admin_password
+      - wp_second_password
+    volumes:
+      - wordpress:/var/www/wordpress
+    networks:
+      - inception
+    build: 
+      context: requirements/wordpress
+      dockerfile: Dockerfile
+    depends_on:
+      - mariadb
+    restart: on-failure
+    expose: 
+      - "9000"
+
+networks:
+  inception:
+
+volumes:
+  mariadb:
+  wordpress:
+
+secrets:
+  mariadb_root_password:
+    file: ../secrets/mariadb_root_password.txt
+  mariadb_password:
+    file: ../secrets/mariadb_password.txt
+  wp_admin_password:
+    file: ../secrets/wp_admin_password.txt
+  wp_second_password:
+    file: ../secrets/wp_second_password.txt
