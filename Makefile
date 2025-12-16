@@ -1,35 +1,27 @@
-DOCKER_COMPOSE = docker compose -f srcs/docker-compose.yml
-PROJECT_NAME = inception
+NAME = inception
+COMPOSE = docker compose -f srcs/docker-compose.yml
 
-GREEN = \033[0;32m
-RED = \033[0;31m
-YELLOW = \033[1;33m
-RESET = \033[0m
+all: up
 
 up:
-	@echo "$(GREEN)🚀 Lancement du projet $(PROJECT_NAME)...$(RESET)"
-	@$(DOCKER_COMPOSE) up -d --build
+	$(COMPOSE) up -d --build
 
 down:
-	@echo "$(RED)🛑 Arrêt et suppression des conteneurs...$(RESET)"
-	@$(DOCKER_COMPOSE) down
+	$(COMPOSE) down
 
-restart: down up
+clean:
+	$(COMPOSE) down
 
-logs:
-	@$(DOCKER_COMPOSE) logs -f
+fclean:
+	$(COMPOSE) down --volumes --remove-orphans
+	docker image prune -f
+
+re: fclean all
 
 ps:
-	@$(DOCKER_COMPOSE) ps
+	$(COMPOSE) ps
 
-clean: down
-	@echo "$(YELLOW)🧹 Suppression des volumes...$(RESET)"
-	@$(DOCKER_COMPOSE) down -v
+logs:
+	$(COMPOSE) logs
 
-re: clean up
-
-prune:
-	@echo "$(RED)🔥 Suppression totale des images, conteneurs et volumes inutilisés...$(RESET)"
-	@docker system prune -af --volumes
-
-.PHONY: up down restart logs ps clean re prune
+.PHONY: all up down clean fclean re ps logs

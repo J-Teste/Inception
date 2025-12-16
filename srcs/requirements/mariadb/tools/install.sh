@@ -1,39 +1,58 @@
 #!/bin/bash
 set -e
 
-echo "🚀 Lancement de MariaDB..."
+echo "🚀 Lancement de MariaDB (init)..."
 
-# S'assurer que le dossier du socket existe
 mkdir -p /run/mysqld
 chown -R mysql:mysql /run/mysqld
+chown -R mysql:mysql /var/lib/mysql
 
-# Lancer MariaDB en arrière-plan
+# Lire les secrets
+read -r MYSQL_ROOT_PASSWORD < "$MYSQL_ROOT_PASSWORD_FILE"
+read -r MYSQL_PASSWORD < "$MYSQL_PASSWORD_FILE"
+
+: "${MYSQL_DATABASE:?MYSQL_DATABASE manquant}"
+: "${MYSQL_USER:?MYSQL_USER manquant}"
+: "${MYSQL_ROOT_PASSWORD:?root password vide}"
+: "${MYSQL_PASSWORD:?user password vide}"
+
+# Démarrer MariaDB en arrière-plan
 mysqld_safe --skip-networking &
 pid="$!"
 
-# Attendre que le serveur soit prêt
-until mysqladmin ping --silent; do
-    echo "⏳ Attente de MariaDB..."
-    sleep 1
+# Attendre que MariaDB réponde
+until mysqladmin ping --silent >/dev/null 2>&1; do
+	echo "⏳ Attente de MariaDB..."
+	sleep 1
 done
 
-echo "✅ MariaDB est prêt, initialisation des utilisateurs et bases..."
+# Choisir la bonne commande mysql root (sans mdp au 1er boot, avec mdp après)
+MYSQL_ROOT_CMD=(mysql -u root)
+if ! "${MYSQL_ROOT_CMD[@]}" -e "SELECT 1;" >/dev/null 2>&1; then
+	MYSQL_ROOT_CMD=(mysql -u root -p"${MYSQL_ROOT_PASSWORD}")
+fi
 
-# Créer la base si elle n'existe pas
-mysql -u root -e "CREATE DATABASE IF NOT EXISTS \`${SQL_DATABASE}\`;"
+echo "🛠 Initialisation DB..."
 
-# Créer l'utilisateur si nécessaire et appliquer les droits
-mysql -u root -e "CREATE USER IF NOT EXISTS '${SQL_USER}'@'%' IDENTIFIED BY '${SQL_PASSWORD}';"
-mysql -u root -e "CREATE USER IF NOT EXISTS '${SQL_USER}'@'wordpress' IDENTIFIED BY '${SQL_PASSWORD}';"
-mysql -u root -e "GRANT ALL PRIVILEGES ON \`${SQL_DATABASE}\`.* TO '${SQL_USER}'@'%' ;"
-mysql -u root -e "GRANT ALL PRIVILEGES ON \`${SQL_DATABASE}\`.* TO '${SQL_USER}'@'wordpress' ;"
-mysql -u root -e "FLUSH PRIVILEGES;"
+# Si on arrive ici en root sans mot de passe, on pose le mot de passe root une seule fois
+if [ "${MYSQL_ROOT_CMD[2]-}" = "" ]; then
+	mysql -u root <<EOF
+ALTER USER 'root'@'localhost' IDENTIFIED BY '${MYSQL_ROOT_PASSWORD}';
+FLUSH PRIVILEGES;
+EOF
+	MYSQL_ROOT_CMD=(mysql -u root -p"${MYSQL_ROOT_PASSWORD}")
+fi
 
-echo "✅ Initialisation terminée."
+# Init idempotente (peut être relancée sans casser)
+"${MYSQL_ROOT_CMD[@]}" <<EOF
+CREATE DATABASE IF NOT EXISTS \`${MYSQL_DATABASE}\`;
+CREATE USER IF NOT EXISTS '${MYSQL_USER}'@'%' IDENTIFIED BY '${MYSQL_PASSWORD}';
+GRANT ALL PRIVILEGES ON \`${MYSQL_DATABASE}\`.* TO '${MYSQL_USER}'@'%';
+FLUSH PRIVILEGES;
+EOF
 
-# Arrêter le serveur de configuration
-mysqladmin -u root shutdown
+# Stop l'instance d'init
+mysqladmin -u root -p"${MYSQL_ROOT_PASSWORD}" shutdown
 
-# Relancer MariaDB normalement
+# Lancer MariaDB en premier plan
 exec mysqld_safe
-
